@@ -57,15 +57,33 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
   return out as T;
 }
 
-function buildMemberEmails(userEmail: string | null | undefined, extra?: string[]): string[] {
+let currentWorkspaceEmails: string[] = [BOOTSTRAPPED_ADMIN_EMAIL];
+
+export class UnauthorizedWorkspaceEmailError extends Error {
+  email: string;
+  constructor(email: string) {
+    super(`Tài khoản ${email} chưa được cấp quyền truy cập hệ thống.`);
+    this.name = 'UnauthorizedWorkspaceEmailError';
+    this.email = email;
+  }
+}
+
+export function normalizeAllowedEmails(emails: string[]): string[] {
   const set = new Set<string>([BOOTSTRAPPED_ADMIN_EMAIL]);
-  if (userEmail) set.add(userEmail);
-  if (extra) {
-    for (const e of extra) {
-      if (e && e.includes('@')) set.add(e.trim());
+  for (const raw of emails) {
+    const clean = raw.trim().toLowerCase();
+    if (clean && clean.includes('@') && clean.length >= 3 && clean.length <= 200) {
+      set.add(clean);
     }
   }
   return Array.from(set).slice(0, 50);
+}
+
+function buildMemberEmails(userEmail: string | null | undefined, extra?: string[]): string[] {
+  const combined = [...currentWorkspaceEmails];
+  if (userEmail) combined.push(userEmail);
+  if (extra) combined.push(...extra);
+  return normalizeAllowedEmails(combined);
 }
 
 function makeAuditId(): string {
@@ -132,11 +150,30 @@ export async function ensureUserAndWorkspaceBootstrap(
   // 3. Check if department_config/main exists; if not, seed from current /api/bootstrap (or initial seed)
   const configRef = doc(firestore, COLLECTIONS.config, 'main');
   let configExists = false;
+  let existingMemberEmails: string[] = [BOOTSTRAPPED_ADMIN_EMAIL];
   try {
     const cfgSnap = await getDoc(configRef);
     configExists = cfgSnap.exists();
+    if (configExists) {
+      const cfgData = cfgSnap.data();
+      const rawMembers = Array.isArray(cfgData?.memberEmails)
+        ? (cfgData.memberEmails as string[])
+        : [];
+      const rawSettingsAllowed = Array.isArray(cfgData?.settings?.allowedEmails)
+        ? (cfgData.settings.allowedEmails as string[])
+        : [];
+      existingMemberEmails = normalizeAllowedEmails([...rawMembers, ...rawSettingsAllowed]);
+      currentWorkspaceEmails = existingMemberEmails;
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.GET, `${COLLECTIONS.config}/main`);
+  }
+
+  if (configExists && !isBootstrapAdmin) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !existingMemberEmails.includes(normalizedEmail)) {
+      throw new UnauthorizedWorkspaceEmailError(email || 'Google Account');
+    }
   }
 
   if (!configExists) {
@@ -154,6 +191,11 @@ export async function ensureUserAndWorkspaceBootstrap(
     }
 
     const memberEmails = buildMemberEmails(email);
+    currentWorkspaceEmails = memberEmails;
+    seedDb.settings = {
+      ...seedDb.settings,
+      allowedEmails: memberEmails,
+    };
     await writeEntireDatabaseToFirestore(
       seedDb,
       user,
@@ -444,7 +486,16 @@ export function subscribeToWorkspaceDatabase(
       (snap) => {
         if (snap.exists()) {
           const data = snap.data();
-          state.settings = data.settings as SystemSettings;
+          const settings = data.settings as SystemSettings;
+          const syncedMembers = normalizeAllowedEmails([
+            ...((data.memberEmails as string[]) || []),
+            ...(settings.allowedEmails || []),
+          ]);
+          currentWorkspaceEmails = syncedMembers;
+          state.settings = {
+            ...settings,
+            allowedEmails: syncedMembers,
+          };
           state.holidays = (data.holidays as HolidayItem[]) || [];
           state.lastSavedAt = normalizeTsIso(data.updatedAt);
         }
@@ -1376,4 +1427,102 @@ export async function replaceDatabaseInFirestore(
   }
 
   await writeEntireDatabaseToFirestore(nextDb, user, memberEmails, actorName, reason);
+}
+
+export async function updateAllowedEmailsInFirestore(
+  emails: string[],
+  currentDb: AppDatabase,
+  user: User,
+  actorName: string
+): Promise<string[]> {
+  const normalized = normalizeAllowedEmails(emails);
+  currentWorkspaceEmails = normalized;
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
+  ops.push((b) =>
+    b.update(doc(firestore, COLLECTIONS.config, 'main'), {
+      memberEmails: normalized,
+      settings: {
+        ...currentDb.settings,
+        allowedEmails: normalized,
+      },
+      updatedBy: actorName,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  for (const sym of currentDb.symbols) {
+    ops.push((b) =>
+      b.update(doc(firestore, COLLECTIONS.symbols, sym.id), {
+        memberEmails: normalized,
+        updatedAt: serverTimestamp(),
+      })
+    );
+  }
+
+  for (const emp of currentDb.employees) {
+    ops.push((b) =>
+      b.update(doc(firestore, COLLECTIONS.employees, emp.id), {
+        memberEmails: normalized,
+        updatedAt: serverTimestamp(),
+      })
+    );
+  }
+
+  for (const periodKey of Object.keys(currentDb.timesheets || {})) {
+    ops.push((b) =>
+      b.update(doc(firestore, COLLECTIONS.timesheets, periodKey), {
+        memberEmails: normalized,
+        updatedAt: serverTimestamp(),
+      })
+    );
+  }
+
+  for (const acc of currentDb.leaveAccounts || []) {
+    ops.push((b) =>
+      b.update(doc(firestore, COLLECTIONS.leaveAccounts, acc.id), {
+        memberEmails: normalized,
+        updatedAt: serverTimestamp(),
+      })
+    );
+  }
+
+  for (const req of currentDb.leaveRequests || []) {
+    ops.push((b) =>
+      b.update(doc(firestore, COLLECTIONS.leaveRequests, req.id), {
+        memberEmails: normalized,
+        updatedAt: serverTimestamp(),
+      })
+    );
+  }
+
+  for (const u of currentDb.users || []) {
+    ops.push((b) =>
+      b.update(doc(firestore, COLLECTIONS.appUsers, u.id), {
+        memberEmails: normalized,
+        updatedAt: serverTimestamp(),
+      })
+    );
+  }
+
+  for (const n of currentDb.notifications || []) {
+    ops.push((b) =>
+      b.update(doc(firestore, COLLECTIONS.notifications, n.id), {
+        memberEmails: normalized,
+        updatedAt: serverTimestamp(),
+      })
+    );
+  }
+
+  await commitOperationsInBatches(ops, 'updateAllowedEmailsInFirestore');
+  await appendAuditLog(
+    user,
+    normalized,
+    actorName,
+    'Cập nhật quyền truy cập Google',
+    `${normalized.length} email`,
+    normalized.join(', ')
+  );
+
+  return normalized;
 }

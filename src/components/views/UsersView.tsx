@@ -1,26 +1,39 @@
 import React, { useState } from 'react';
-import { Plus, Power, Shield, UserCheck, X } from 'lucide-react';
+import { Check, Lock, Mail, Plus, Power, Shield, Trash2, UserCheck, X } from 'lucide-react';
 import { AppUser, UserRole } from '../../types/hr';
 
 interface UsersViewProps {
   users: AppUser[];
   activeUserId: string;
   rooms: string[];
+  allowedEmails: string[];
+  currentAuthEmail: string;
+  isWorkspaceAdmin: boolean;
   onSwitchUser: (userId: string) => void;
   onSaveUsers: (users: AppUser[]) => Promise<void>;
+  onSaveAllowedEmails: (emails: string[]) => Promise<void>;
 }
 
 const ROLES: UserRole[] = ['Quản trị viên', 'Trưởng khoa', 'Chấm công viên', 'Nhân viên'];
+const PRIMARY_ADMIN_EMAIL = 'lyonsilvestro@gmail.com';
 
 export const UsersView: React.FC<UsersViewProps> = ({
   users,
   activeUserId,
   rooms,
+  allowedEmails,
+  currentAuthEmail,
+  isWorkspaceAdmin,
   onSwitchUser,
   onSaveUsers,
+  onSaveAllowedEmails,
 }) => {
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<AppUser | null>(null);
+  const [newEmail, setNewEmail] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailMsg, setEmailMsg] = useState<string | null>(null);
+  const [emailErr, setEmailErr] = useState<string | null>(null);
 
   const openAdd = () => {
     setEditing({
@@ -50,11 +63,147 @@ export const UsersView: React.FC<UsersViewProps> = ({
     await onSaveUsers(next);
   };
 
+  const handleAddAllowedEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEmailMsg(null);
+    setEmailErr(null);
+    const clean = newEmail.trim().toLowerCase();
+    if (!clean || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      setEmailErr('Vui lòng nhập đúng định dạng địa chỉ email Google (ví dụ: ten@gmail.com).');
+      return;
+    }
+    if (allowedEmails.includes(clean)) {
+      setEmailErr(`Email "${clean}" đã có trong danh sách được phép truy cập.`);
+      return;
+    }
+    setEmailBusy(true);
+    try {
+      await onSaveAllowedEmails([...allowedEmails, clean]);
+      setNewEmail('');
+      setEmailMsg(`Đã cấp quyền truy cập cho tài khoản Google: ${clean}`);
+    } catch {
+      setEmailErr('Không thể cập nhật quyền truy cập. Chỉ Quản trị viên gốc mới có quyền thay đổi.');
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  const handleRemoveAllowedEmail = async (target: string) => {
+    if (target.toLowerCase() === PRIMARY_ADMIN_EMAIL) return;
+    setEmailMsg(null);
+    setEmailErr(null);
+    setEmailBusy(true);
+    try {
+      await onSaveAllowedEmails(allowedEmails.filter((e) => e !== target));
+      setEmailMsg(`Đã thu hồi quyền truy cập của ${target}.`);
+    } catch {
+      setEmailErr('Không thể thu hồi quyền truy cập.');
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      {/* Google Accounts Whitelist Card */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="flex items-start gap-2.5">
+            <Mail className="mt-0.5 h-5 w-5 text-sky-800" />
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Tài khoản Google được phép truy cập dữ liệu Khoa
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Chỉ những địa chỉ Gmail có trong danh sách này mới xem và thao tác được dữ liệu
+                chấm công, nhân sự và phép năm khi đăng nhập bằng Google.
+              </p>
+            </div>
+          </div>
+          <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 tabular-nums">
+            {allowedEmails.length} / 50 tài khoản
+          </span>
+        </div>
+
+        {emailMsg && (
+          <div className="flex items-center gap-2 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs font-medium text-teal-900">
+            <Check className="h-4 w-4 shrink-0 text-teal-700" />
+            {emailMsg}
+          </div>
+        )}
+        {emailErr && (
+          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800">
+            {emailErr}
+          </div>
+        )}
+
+        {isWorkspaceAdmin ? (
+          <form onSubmit={handleAddAllowedEmail} className="flex flex-wrap gap-2">
+            <input
+              type="email"
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
+              placeholder="Nhập địa chỉ Gmail của cán bộ (VD: nguyenvana@gmail.com)..."
+              className="flex-1 min-w-[240px] rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={emailBusy}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+            >
+              <Plus className="h-4 w-4" />
+              {emailBusy ? 'Đang đồng bộ...' : 'Cấp quyền truy cập'}
+            </button>
+          </form>
+        ) : (
+          <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <Lock className="h-4 w-4 shrink-0" />
+            Chỉ tài khoản quản trị hệ thống ({PRIMARY_ADMIN_EMAIL}) mới có quyền thêm hoặc gỡ Gmail
+            được phép truy cập.
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          {allowedEmails.map((em) => {
+            const isOwner = em.toLowerCase() === PRIMARY_ADMIN_EMAIL;
+            const isSelf = em.toLowerCase() === currentAuthEmail.toLowerCase();
+            return (
+              <div
+                key={em}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs"
+              >
+                <span className="font-mono font-semibold text-slate-800">{em}</span>
+                {isOwner && (
+                  <span className="rounded bg-sky-900 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    Quản trị gốc
+                  </span>
+                )}
+                {!isOwner && isSelf && (
+                  <span className="rounded bg-teal-100 px-1.5 py-0.5 text-[10px] font-semibold text-teal-800">
+                    Bạn
+                  </span>
+                )}
+                {isWorkspaceAdmin && !isOwner && (
+                  <button
+                    type="button"
+                    disabled={emailBusy}
+                    onClick={() => handleRemoveAllowedEmail(em)}
+                    title="Gỡ quyền truy cập"
+                    className="rounded p-0.5 text-slate-400 hover:bg-rose-100 hover:text-rose-700 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Internal Role Roster Card */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
         <div className="text-sm text-slate-600">
-          Quản lý tài khoản và phân quyền thao tác trong Khoa Cận Lâm Sàng.
+          Quản lý hồ sơ người chấm công và vai trò hiển thị trên biểu mẫu khoa.
         </div>
         <button
           type="button"

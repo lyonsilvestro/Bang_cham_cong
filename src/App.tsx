@@ -36,6 +36,7 @@ import {
 import { createInitialDatabase } from './data/seedData';
 import { auth, signInWithGooglePopup, signOutFirebase } from './lib/firebase';
 import {
+  BOOTSTRAPPED_ADMIN_EMAIL,
   bulkImportEmployeesToFirestore,
   commitExcelImportToFirestore,
   createLeaveRequestToFirestore,
@@ -49,6 +50,8 @@ import {
   saveTimesheetToFirestore,
   saveUsersToFirestore,
   subscribeToWorkspaceDatabase,
+  UnauthorizedWorkspaceEmailError,
+  updateAllowedEmailsInFirestore,
   updateLeaveRequestToFirestore,
 } from './services/firestoreSyncService';
 import { DashboardView } from './components/views/DashboardView';
@@ -95,6 +98,7 @@ export default function App() {
     'Đang tải Hệ thống Chấm công & Nghỉ phép Khoa Cận Lâm Sàng...'
   );
   const [fatalError, setFatalError] = useState<Error | null>(null);
+  const [unauthorizedEmail, setUnauthorizedEmail] = useState<string | null>(null);
 
   const [activeNav, setActiveNav] = useState<NavSectionId>('dashboard');
   const [workingYear, setWorkingYear] = useState<number>(2026);
@@ -113,6 +117,7 @@ export default function App() {
       if (!user) {
         setDb(null);
         setLoading(false);
+        setUnauthorizedEmail(null);
         periodInitializedRef.current = false;
       }
     });
@@ -126,6 +131,7 @@ export default function App() {
 
     setLoading(true);
     setFatalError(null);
+    setUnauthorizedEmail(null);
     setSyncMessage('Đang tải Hệ thống Chấm công & Nghỉ phép Khoa Cận Lâm Sàng...');
 
     (async () => {
@@ -138,6 +144,13 @@ export default function App() {
           authUser,
           (nextDb) => {
             if (!active) return;
+            const userEmail = (authUser.email || '').toLowerCase();
+            const allowed = nextDb.settings.allowedEmails || [BOOTSTRAPPED_ADMIN_EMAIL];
+            if (userEmail !== BOOTSTRAPPED_ADMIN_EMAIL && !allowed.includes(userEmail)) {
+              setUnauthorizedEmail(authUser.email || 'Google Account');
+              setLoading(false);
+              return;
+            }
             setDb(nextDb);
             if (!periodInitializedRef.current) {
               periodInitializedRef.current = true;
@@ -160,7 +173,12 @@ export default function App() {
         );
       } catch (err) {
         if (active) {
-          setFatalError(err instanceof Error ? err : new Error(String(err)));
+          if (err instanceof UnauthorizedWorkspaceEmailError) {
+            setUnauthorizedEmail(err.email);
+            setLoading(false);
+          } else {
+            setFatalError(err instanceof Error ? err : new Error(String(err)));
+          }
         }
       }
     })();
@@ -297,6 +315,11 @@ export default function App() {
     await saveUsersToFirestore(users, db, authUser, actorName);
   };
 
+  const handleSaveAllowedEmails = async (emails: string[]) => {
+    if (!db || !authUser) return;
+    await updateAllowedEmailsInFirestore(emails, db, authUser, actorName);
+  };
+
   const handleSaveHolidays = async (holidays: HolidayItem[]) => {
     if (!db || !authUser) return;
     await saveSettingsAndHolidaysToFirestore(
@@ -377,6 +400,35 @@ export default function App() {
           >
             <LogIn className="h-4 w-4 text-teal-300" />
             {authBusy ? 'Đang mở cửa sổ đăng nhập...' : 'Đăng nhập bằng Google'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (unauthorizedEmail) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-100 p-6">
+        <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-8 text-center shadow-sm">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
+            <Activity className="h-6 w-6" />
+          </div>
+          <h2 className="text-lg font-bold text-slate-900">Tài khoản chưa được cấp quyền</h2>
+          <p className="mt-2 text-xs leading-relaxed text-slate-600">
+            Tài khoản Google <span className="font-mono font-semibold">{unauthorizedEmail}</span>{' '}
+            chưa nằm trong danh sách được phép truy cập Hệ thống Chấm công Khoa Cận Lâm Sàng.
+          </p>
+          <p className="mt-2 text-xs text-slate-500">
+            Vui lòng liên hệ Quản trị viên ({BOOTSTRAPPED_ADMIN_EMAIL}) để thêm email của bạn vào
+            mục <strong>Quản lý người dùng</strong>.
+          </p>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-[#0B2D52] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#0F3D73]"
+          >
+            <LogOut className="h-4 w-4" />
+            Đăng nhập bằng tài khoản khác
           </button>
         </div>
       </div>
@@ -717,8 +769,14 @@ export default function App() {
               users={db.users}
               activeUserId={activeUser?.id || 'usr-1'}
               rooms={db.settings.rooms}
+              allowedEmails={db.settings.allowedEmails || [BOOTSTRAPPED_ADMIN_EMAIL]}
+              currentAuthEmail={authUser.email || ''}
+              isWorkspaceAdmin={
+                (authUser.email || '').toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL
+              }
               onSwitchUser={setActiveUserId}
               onSaveUsers={handleSaveUsers}
+              onSaveAllowedEmails={handleSaveAllowedEmails}
             />
           )}
 

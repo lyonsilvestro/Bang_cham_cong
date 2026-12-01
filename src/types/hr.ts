@@ -142,6 +142,7 @@ export interface SystemSettings {
   activeMonth: number;
   rooms: string[];
   leavePolicy: LeavePolicyConfig;
+  allowedEmails?: string[];
 }
 
 export interface SystemNotification {
