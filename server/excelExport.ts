@@ -6,13 +6,13 @@ import type {
   LeaveRequest,
   MonthlyTimesheet,
   SystemSettings,
-} from '../src/types/hr.ts';
+} from '../src/types/hr';
 import {
   calculateAnnualLeaveForEmployee,
   getDaysInMonth,
   resolveAttendanceSymbol,
   round2,
-} from '../src/utils/attendanceEngine.ts';
+} from '../src/utils/attendanceEngine';
 
 const THIN_BORDER: Partial<ExcelJS.Borders> = {
   top: { style: 'thin', color: { argb: 'FF333333' } },

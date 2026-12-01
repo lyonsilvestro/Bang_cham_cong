@@ -144,7 +144,11 @@ export async function ensureUserAndWorkspaceBootstrap(
     let seedDb: AppDatabase;
     try {
       const res = await fetch('/api/bootstrap');
-      seedDb = res.ok ? ((await res.json()) as AppDatabase) : createInitialDatabase();
+      const ct = res.headers.get('content-type') || '';
+      seedDb =
+        res.ok && ct.includes('application/json')
+          ? ((await res.json()) as AppDatabase)
+          : createInitialDatabase();
     } catch {
       seedDb = createInitialDatabase();
     }

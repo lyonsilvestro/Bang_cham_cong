@@ -196,7 +196,11 @@ export default function App() {
       await signInWithGooglePopup();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Đăng nhập không thành công';
-      if (!msg.includes('popup-closed-by-user')) {
+      if (msg.includes('unauthorized-domain')) {
+        setAuthError(
+          `Tên miền "${window.location.hostname}" chưa được cấp phép trong Firebase Authentication (Authorized domains). Hãy thêm tên miền này trong Firebase Console.`
+        );
+      } else if (!msg.includes('popup-closed-by-user')) {
         setAuthError('Không thể đăng nhập bằng Google. Vui lòng thử lại.');
       }
     } finally {
