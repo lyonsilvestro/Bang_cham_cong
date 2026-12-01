@@ -1,0 +1,479 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Default-deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() && request.auth.token.email == 'lyonsilvestro@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isDepartmentStaff() {
+      return isAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive == true
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMemberEmails(listVal) {
+      return listVal is list &&
+        listVal.size() >= 1 &&
+        listVal.size() <= 50 &&
+        listVal[0] is string &&
+        listVal[0].size() >= 3 &&
+        listVal[0].size() <= 200;
+    }
+
+    function hasValidWorkspaceCreate(data) {
+      return data.workspaceId is string &&
+        data.workspaceId == 'cls-main' &&
+        data.ownerUid is string &&
+        data.ownerUid == request.auth.uid &&
+        data.ownerUid.size() <= 128 &&
+        isValidMemberEmails(data.memberEmails);
+    }
+
+    function hasValidWorkspaceUpdate(data) {
+      return data.workspaceId is string &&
+        data.workspaceId == 'cls-main' &&
+        data.ownerUid is string &&
+        data.ownerUid == existing().ownerUid &&
+        isValidMemberEmails(data.memberEmails);
+    }
+
+    function canReadWorkspaceItem() {
+      return isDepartmentStaff() || (
+        isSignedIn() &&
+        existing().memberEmails is list &&
+        request.auth.token.email in existing().memberEmails
+      );
+    }
+
+    function canListWorkspaceItem() {
+      return isSignedIn() && (
+        isBootstrappedAdmin() ||
+        existing().ownerUid == request.auth.uid ||
+        (existing().memberEmails is list && request.auth.token.email in existing().memberEmails)
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'roomScope', 'isActive', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'roomScope', 'isActive', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['Quản trị viên', 'Trưởng khoa', 'Chấm công viên', 'Nhân viên'] &&
+        data.roomScope is string && data.roomScope.size() >= 1 && data.roomScope.size() <= 100 &&
+        data.isActive is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDepartmentConfig(data) {
+      return data.keys().hasAll(['workspaceId', 'ownerUid', 'memberEmails', 'settings', 'holidays', 'updatedAt', 'updatedBy']) &&
+        data.keys().hasOnly(['workspaceId', 'ownerUid', 'memberEmails', 'settings', 'holidays', 'updatedAt', 'updatedBy']) &&
+        data.settings is map &&
+        data.settings.hospitalName is string && data.settings.hospitalName.size() >= 1 && data.settings.hospitalName.size() <= 200 &&
+        data.settings.departmentName is string && data.settings.departmentName.size() >= 1 && data.settings.departmentName.size() <= 200 &&
+        data.settings.activeYear is number && data.settings.activeYear >= 2020 && data.settings.activeYear <= 2100 &&
+        data.settings.activeMonth is number && data.settings.activeMonth >= 1 && data.settings.activeMonth <= 12 &&
+        data.settings.rooms is list && data.settings.rooms.size() <= 50 &&
+        data.settings.leavePolicy is map &&
+        data.holidays is list && data.holidays.size() <= 150 &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 120 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceSymbol(data) {
+      return data.keys().hasAll(['workspaceId', 'ownerUid', 'memberEmails', 'id', 'code', 'name', 'category', 'isCombined', 'isActive', 'colorHex', 'components', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'ownerUid', 'memberEmails', 'id', 'code', 'name', 'category', 'isCombined', 'isActive', 'colorHex', 'aliases', 'components', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 32 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+        data.isCombined is bool &&
+        data.isActive is bool &&
+        data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 16 &&
+        (!('aliases' in data) || (data.aliases is list && data.aliases.size() <= 20 && (data.aliases.size() == 0 || data.aliases[0] is string))) &&
+        data.components is map &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmployee(data) {
+      return data.keys().hasAll(['workspaceId', 'ownerUid', 'memberEmails', 'id', 'code', 'fullName', 'room', 'position', 'hireDate', 'leaveStartDate', 'status', 'entitledLeaveDays', 'carryOverLeaveDays', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'ownerUid', 'memberEmails', 'id', 'code', 'fullName', 'room', 'position', 'hireDate', 'leaveStartDate', 'endDate', 'status', 'entitledLeaveDays', 'carryOverLeaveDays', 'notes', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.code is string && data.code.size() >= 1 && data.code.size() <= 32 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.room is string && data.room.size() >= 1 && data.room.size() <= 100 &&
+        data.position is string && data.position.size() >= 1 && data.position.size() <= 120 &&
+        data.hireDate is string && data.hireDate.size() >= 8 && data.hireDate.size() <= 20 &&
+        data.leaveStartDate is string && data.leaveStartDate.size() >= 8 && data.leaveStartDate.size() <= 20 &&
+        (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 20)) &&
+        data.status in ['Đang làm việc', 'Tạm nghỉ', 'Nghỉ việc'] &&
+        data.entitledLeaveDays is number && data.entitledLeaveDays >= 0 && data.entitledLeaveDays <= 60 &&
+        data.carryOverLeaveDays is number && data.carryOverLeaveDays >= 0 && data.carryOverLeaveDays <= 30 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTimesheet(data) {
+      return data.keys().hasAll(['workspaceId', 'ownerUid', 'memberEmails', 'year', 'month', 'isConfirmed', 'updatedAt', 'updatedBy', 'rows']) &&
+        data.keys().hasOnly(['workspaceId', 'ownerUid', 'memberEmails', 'year', 'month', 'isConfirmed', 'updatedAt', 'updatedBy', 'rows']) &&
+        data.year is number && data.year >= 2020 && data.year <= 2100 &&
+        data.month is number && data.month >= 1 && data.month <= 12 &&
+        data.isConfirmed is bool &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 120 &&
+        data.rows is map && data.rows.keys().size() <= 200 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLeaveAccount(data) {
+      return data.keys().hasAll(['workspaceId', 'ownerUid', 'memberEmails', 'id', 'employeeId', 'year', 'leaveStartDate', 'standardDays', 'entitledDays', 'carryOverFromPrevYear', 'adjustmentIncrease', 'adjustmentDecrease', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'ownerUid', 'memberEmails', 'id', 'employeeId', 'year', 'leaveStartDate', 'standardDays', 'entitledDays', 'carryOverFromPrevYear', 'adjustmentIncrease', 'adjustmentDecrease', 'adjustmentReason', 'carryOverEligibleNextYear', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.employeeId) &&
+        data.year is number && data.year >= 2020 && data.year <= 2100 &&
+        data.leaveStartDate is string && data.leaveStartDate.size() >= 8 && data.leaveStartDate.size() <= 20 &&
+        data.standardDays is number && data.standardDays >= 0 && data.standardDays <= 60 &&
+        data.entitledDays is number && data.entitledDays >= 0 && data.entitledDays <= 60 &&
+        data.carryOverFromPrevYear is number && data.carryOverFromPrevYear >= 0 && data.carryOverFromPrevYear <= 30 &&
+        data.adjustmentIncrease is number && data.adjustmentIncrease >= 0 && data.adjustmentIncrease <= 30 &&
+        data.adjustmentDecrease is number && data.adjustmentDecrease >= 0 && data.adjustmentDecrease <= 30 &&
+        (!('adjustmentReason' in data) || (data.adjustmentReason is string && data.adjustmentReason.size() <= 300)) &&
+        (!('carryOverEligibleNextYear' in data) || data.carryOverEligibleNextYear is number) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLeaveRequest(data) {
+      return data.keys().hasAll(['workspaceId', 'ownerUid', 'memberEmails', 'id', 'employeeId', 'year', 'startDate', 'endDate', 'symbolCode', 'daysCount', 'reason', 'status', 'syncedToTimesheet', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'ownerUid', 'memberEmails', 'id', 'employeeId', 'year', 'startDate', 'endDate', 'symbolCode', 'daysCount', 'reason', 'status', 'syncedToTimesheet', 'createdAt', 'reviewedBy', 'reviewedAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.employeeId) &&
+        data.year is number && data.year >= 2020 && data.year <= 2100 &&
+        data.startDate is string && data.startDate.size() >= 8 && data.startDate.size() <= 20 &&
+        data.endDate is string && data.endDate.size() >= 8 && data.endDate.size() <= 20 &&
+        data.symbolCode is string && data.symbolCode.size() >= 1 && data.symbolCode.size() <= 32 &&
+        data.daysCount is number && data.daysCount >= 0 && data.daysCount <= 365 &&
+        data.reason is string && data.reason.size() <= 500 &&
+        data.status in ['Chờ duyệt', 'Đã duyệt', 'Từ chối', 'Đã hủy'] &&
+        data.syncedToTimesheet is bool &&
+        data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40 &&
+        (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 120)) &&
+        (!('reviewedAt' in data) || (data.reviewedAt is string && data.reviewedAt.size() <= 40)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppRosterUser(data) {
+      return data.keys().hasAll(['workspaceId', 'ownerUid', 'memberEmails', 'id', 'username', 'fullName', 'role', 'roomScope', 'isActive', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'ownerUid', 'memberEmails', 'id', 'username', 'fullName', 'role', 'roomScope', 'isActive', 'lastActiveAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 80 &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120 &&
+        data.role in ['Quản trị viên', 'Trưởng khoa', 'Chấm công viên', 'Nhân viên'] &&
+        data.roomScope is string && data.roomScope.size() >= 1 && data.roomScope.size() <= 100 &&
+        data.isActive is bool &&
+        (!('lastActiveAt' in data) || (data.lastActiveAt is string && data.lastActiveAt.size() <= 40)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['workspaceId', 'ownerUid', 'memberEmails', 'id', 'type', 'title', 'message', 'createdAt', 'read', 'updatedAt']) &&
+        data.keys().hasOnly(['workspaceId', 'ownerUid', 'memberEmails', 'id', 'type', 'title', 'message', 'createdAt', 'read', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.type in ['info', 'warning', 'error'] &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 600 &&
+        data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40 &&
+        data.read is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['workspaceId', 'ownerUid', 'memberEmails', 'id', 'timestamp', 'actor', 'action', 'target', 'detail', 'createdAt']) &&
+        data.keys().hasOnly(['workspaceId', 'ownerUid', 'memberEmails', 'id', 'timestamp', 'actor', 'action', 'target', 'detail', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.timestamp is string && data.timestamp.size() >= 10 && data.timestamp.size() <= 40 &&
+        data.actor is string && data.actor.size() >= 1 && data.actor.size() <= 120 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 120 &&
+        data.target is string && data.target.size() >= 1 && data.target.size() <= 160 &&
+        data.detail is string && data.detail.size() <= 500 &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /test/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || existing().uid == request.auth.uid);
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role == 'Nhân viên' || isBootstrappedAdmin());
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isBootstrappedAdmin() &&
+        isValidId(userId) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isBootstrappedAdmin() && isValidId(userId);
+    }
+
+    match /department_config/{configId} {
+      allow get: if isValidId(configId) && canReadWorkspaceItem();
+      allow list: if canListWorkspaceItem();
+      allow create: if isSignedIn() &&
+        isValidId(configId) &&
+        hasValidWorkspaceCreate(incoming()) &&
+        isValidDepartmentConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(configId) &&
+        hasValidWorkspaceUpdate(incoming()) &&
+        isValidDepartmentConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails', 'settings', 'holidays', 'updatedAt', 'updatedBy']);
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    match /attendance_symbols/{symbolId} {
+      allow get: if isValidId(symbolId) && canReadWorkspaceItem();
+      allow list: if canListWorkspaceItem();
+      allow create: if isSignedIn() &&
+        isValidId(symbolId) &&
+        hasValidWorkspaceCreate(incoming()) &&
+        isValidAttendanceSymbol(incoming()) &&
+        incoming().id == symbolId &&
+        incoming().updatedAt == request.time &&
+        isDepartmentStaff();
+      allow update: if isSignedIn() &&
+        isValidId(symbolId) &&
+        hasValidWorkspaceUpdate(incoming()) &&
+        isValidAttendanceSymbol(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        isDepartmentStaff() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails', 'code', 'name', 'category', 'isCombined', 'isActive', 'colorHex', 'aliases', 'components', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(symbolId);
+    }
+
+    match /employees/{employeeId} {
+      allow get: if isValidId(employeeId) && canReadWorkspaceItem();
+      allow list: if canListWorkspaceItem();
+      allow create: if isSignedIn() &&
+        isValidId(employeeId) &&
+        hasValidWorkspaceCreate(incoming()) &&
+        isValidEmployee(incoming()) &&
+        incoming().id == employeeId &&
+        incoming().updatedAt == request.time &&
+        isDepartmentStaff();
+      allow update: if isSignedIn() &&
+        isValidId(employeeId) &&
+        hasValidWorkspaceUpdate(incoming()) &&
+        isValidEmployee(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        isDepartmentStaff() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails', 'code', 'fullName', 'room', 'position', 'hireDate', 'leaveStartDate', 'endDate', 'status', 'entitledLeaveDays', 'carryOverLeaveDays', 'notes', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(employeeId);
+    }
+
+    match /timesheets/{periodKey} {
+      allow get: if isValidId(periodKey) && canReadWorkspaceItem();
+      allow list: if canListWorkspaceItem();
+      allow create: if isSignedIn() &&
+        isValidId(periodKey) &&
+        hasValidWorkspaceCreate(incoming()) &&
+        isValidTimesheet(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isDepartmentStaff();
+      allow update: if isSignedIn() &&
+        isValidId(periodKey) &&
+        hasValidWorkspaceUpdate(incoming()) &&
+        isValidTimesheet(incoming()) &&
+        incoming().year == existing().year &&
+        incoming().month == existing().month &&
+        incoming().updatedAt == request.time &&
+        isDepartmentStaff() &&
+        (
+          isAdmin() ||
+          (existing().isConfirmed == false && incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails', 'isConfirmed', 'updatedAt', 'updatedBy', 'rows']))
+        );
+      allow delete: if isAdmin() && isValidId(periodKey);
+    }
+
+    match /leave_accounts/{accountId} {
+      allow get: if isValidId(accountId) && canReadWorkspaceItem();
+      allow list: if canListWorkspaceItem();
+      allow create: if isSignedIn() &&
+        isValidId(accountId) &&
+        hasValidWorkspaceCreate(incoming()) &&
+        isValidLeaveAccount(incoming()) &&
+        incoming().id == accountId &&
+        existsAfter(/databases/$(database)/documents/employees/$(incoming().employeeId)) &&
+        incoming().updatedAt == request.time &&
+        isDepartmentStaff();
+      allow update: if isSignedIn() &&
+        isValidId(accountId) &&
+        hasValidWorkspaceUpdate(incoming()) &&
+        isValidLeaveAccount(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().employeeId == existing().employeeId &&
+        incoming().year == existing().year &&
+        incoming().updatedAt == request.time &&
+        isDepartmentStaff() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails', 'leaveStartDate', 'standardDays', 'entitledDays', 'carryOverFromPrevYear', 'adjustmentIncrease', 'adjustmentDecrease', 'adjustmentReason', 'carryOverEligibleNextYear', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(accountId);
+    }
+
+    match /leave_requests/{requestId} {
+      allow get: if isValidId(requestId) && canReadWorkspaceItem();
+      allow list: if canListWorkspaceItem();
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        hasValidWorkspaceCreate(incoming()) &&
+        isValidLeaveRequest(incoming()) &&
+        incoming().id == requestId &&
+        existsAfter(/databases/$(database)/documents/employees/$(incoming().employeeId)) &&
+        incoming().updatedAt == request.time &&
+        isDepartmentStaff();
+      allow update: if isSignedIn() &&
+        isValidId(requestId) &&
+        hasValidWorkspaceUpdate(incoming()) &&
+        isValidLeaveRequest(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().employeeId == existing().employeeId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isDepartmentStaff() &&
+        (
+          isAdmin() ||
+          (existing().status == 'Chờ duyệt' && incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails', 'status', 'reviewedBy', 'reviewedAt', 'syncedToTimesheet', 'updatedAt'])) ||
+          (existing().status == 'Đã duyệt' && existing().syncedToTimesheet == false && incoming().diff(existing()).affectedKeys().hasOnly(['syncedToTimesheet', 'updatedAt']))
+        );
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    match /app_users/{appUserId} {
+      allow get: if isValidId(appUserId) && canReadWorkspaceItem();
+      allow list: if canListWorkspaceItem();
+      allow create: if isSignedIn() &&
+        isValidId(appUserId) &&
+        hasValidWorkspaceCreate(incoming()) &&
+        isValidAppRosterUser(incoming()) &&
+        incoming().id == appUserId &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isSignedIn() &&
+        isValidId(appUserId) &&
+        hasValidWorkspaceUpdate(incoming()) &&
+        isValidAppRosterUser(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails', 'username', 'fullName', 'role', 'roomScope', 'isActive', 'lastActiveAt', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(appUserId);
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && canReadWorkspaceItem();
+      allow list: if canListWorkspaceItem();
+      allow create: if isSignedIn() &&
+        isValidId(notifId) &&
+        hasValidWorkspaceCreate(incoming()) &&
+        isValidNotification(incoming()) &&
+        incoming().id == notifId &&
+        incoming().updatedAt == request.time &&
+        isDepartmentStaff();
+      allow update: if isSignedIn() &&
+        isValidId(notifId) &&
+        hasValidWorkspaceUpdate(incoming()) &&
+        isValidNotification(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isDepartmentStaff() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['memberEmails', 'read', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && canReadWorkspaceItem();
+      allow list: if canListWorkspaceItem();
+      allow create: if isSignedIn() &&
+        isValidId(logId) &&
+        hasValidWorkspaceCreate(incoming()) &&
+        isValidAuditLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().createdAt == request.time &&
+        isDepartmentStaff();
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

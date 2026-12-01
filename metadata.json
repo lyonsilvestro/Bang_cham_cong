@@ -1,0 +1,6 @@
+{
+  "name": "Quản Lý Chấm Công & Nghỉ Phép - Khoa Cận Lâm Sàng",
+  "description": "Hệ thống quản lý chấm công, ký hiệu công và nghỉ phép năm dành cho Khoa Cận Lâm Sàng - Bệnh viện Đa khoa Sông Thương Bắc Giang.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

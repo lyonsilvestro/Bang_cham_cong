@@ -1,0 +1,255 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile linked to Firebase Auth UID",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["Quản trị viên", "Trưởng khoa", "Chấm công viên", "Nhân viên"] },
+        "roomScope": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "roomScope", "isActive", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Verified administrator access marker",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "DepartmentConfig": {
+      "title": "DepartmentConfig",
+      "description": "Hospital/department general settings, rooms, holidays, and leave policy",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberEmails": { "type": "array" },
+        "settings": { "type": "object" },
+        "holidays": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 120 }
+      },
+      "required": ["workspaceId", "ownerUid", "memberEmails", "settings", "holidays", "updatedAt", "updatedBy"]
+    },
+    "AttendanceSymbolDoc": {
+      "title": "AttendanceSymbolDoc",
+      "description": "Attendance symbol catalog item (KH sheet)",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberEmails": { "type": "array" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "isCombined": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "colorHex": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "aliases": { "type": "array" },
+        "components": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "ownerUid", "memberEmails", "id", "code", "name", "category", "isCombined", "isActive", "colorHex", "components", "updatedAt"]
+    },
+    "EmployeeDoc": {
+      "title": "EmployeeDoc",
+      "description": "Employee HR record in Khoa Can Lam Sang",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberEmails": { "type": "array" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "room": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "position": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "hireDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "leaveStartDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["Đang làm việc", "Tạm nghỉ", "Nghỉ việc"] },
+        "entitledLeaveDays": { "type": "number" },
+        "carryOverLeaveDays": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "ownerUid", "memberEmails", "id", "code", "fullName", "room", "position", "hireDate", "leaveStartDate", "status", "entitledLeaveDays", "carryOverLeaveDays", "updatedAt"]
+    },
+    "MonthlyTimesheetDoc": {
+      "title": "MonthlyTimesheetDoc",
+      "description": "Monthly attendance grid (YYYY-MM)",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberEmails": { "type": "array" },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "isConfirmed": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "rows": { "type": "object" }
+      },
+      "required": ["workspaceId", "ownerUid", "memberEmails", "year", "month", "isConfirmed", "updatedAt", "updatedBy", "rows"]
+    },
+    "LeaveAccountDoc": {
+      "title": "LeaveAccountDoc",
+      "description": "Annual leave quota and adjustments per employee per year",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberEmails": { "type": "array" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "year": { "type": "number" },
+        "leaveStartDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "standardDays": { "type": "number" },
+        "entitledDays": { "type": "number" },
+        "carryOverFromPrevYear": { "type": "number" },
+        "adjustmentIncrease": { "type": "number" },
+        "adjustmentDecrease": { "type": "number" },
+        "adjustmentReason": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "ownerUid", "memberEmails", "id", "employeeId", "year", "leaveStartDate", "standardDays", "entitledDays", "carryOverFromPrevYear", "adjustmentIncrease", "adjustmentDecrease", "updatedAt"]
+    },
+    "LeaveRequestDoc": {
+      "title": "LeaveRequestDoc",
+      "description": "Employee leave request with approval workflow",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberEmails": { "type": "array" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "employeeId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "year": { "type": "number" },
+        "startDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "endDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "symbolCode": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "daysCount": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Chờ duyệt", "Đã duyệt", "Từ chối", "Đã hủy"] },
+        "syncedToTimesheet": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "reviewedBy": { "type": "string", "maxLength": 120 },
+        "reviewedAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "ownerUid", "memberEmails", "id", "employeeId", "year", "startDate", "endDate", "symbolCode", "daysCount", "reason", "status", "syncedToTimesheet", "createdAt", "updatedAt"]
+    },
+    "AppRosterUserDoc": {
+      "title": "AppRosterUserDoc",
+      "description": "Department staff account roster entry",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberEmails": { "type": "array" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["Quản trị viên", "Trưởng khoa", "Chấm công viên", "Nhân viên"] },
+        "roomScope": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "ownerUid", "memberEmails", "id", "username", "fullName", "role", "roomScope", "isActive", "updatedAt"]
+    },
+    "SystemNotificationDoc": {
+      "title": "SystemNotificationDoc",
+      "description": "Department notification item",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberEmails": { "type": "array" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["info", "warning", "error"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "read": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "ownerUid", "memberEmails", "id", "type", "title", "message", "createdAt", "read", "updatedAt"]
+    },
+    "AuditLogDoc": {
+      "title": "AuditLogDoc",
+      "description": "Immutable data change audit log entry",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberEmails": { "type": "array" },
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "actor": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "target": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "detail": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "ownerUid", "memberEmails", "id", "timestamp", "actor", "action", "target", "detail", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Private user profiles keyed by Firebase Auth UID"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "AdminRecord" },
+      "description": "Verified system administrators"
+    },
+    "/department_config/{configId}": {
+      "schema": { "$ref": "DepartmentConfig" },
+      "description": "Department configuration, rooms, holidays, and leave policy"
+    },
+    "/attendance_symbols/{symbolId}": {
+      "schema": { "$ref": "AttendanceSymbolDoc" },
+      "description": "Attendance symbol definitions"
+    },
+    "/employees/{employeeId}": {
+      "schema": { "$ref": "EmployeeDoc" },
+      "description": "Employee master records"
+    },
+    "/timesheets/{periodKey}": {
+      "schema": { "$ref": "MonthlyTimesheetDoc" },
+      "description": "Monthly attendance sheets keyed by YYYY-MM"
+    },
+    "/leave_accounts/{accountId}": {
+      "schema": { "$ref": "LeaveAccountDoc" },
+      "description": "Annual leave balance accounts per employee and year"
+    },
+    "/leave_requests/{requestId}": {
+      "schema": { "$ref": "LeaveRequestDoc" },
+      "description": "Employee leave requests and approvals"
+    },
+    "/app_users/{appUserId}": {
+      "schema": { "$ref": "AppRosterUserDoc" },
+      "description": "Department role roster records"
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "SystemNotificationDoc" },
+      "description": "System notifications"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "AuditLogDoc" },
+      "description": "Immutable data audit logs"
+    }
+  }
+}
